@@ -1344,6 +1344,73 @@ table.cmp th.ours, table.cmp td.ours { min-width: 96px; }
 }
 @media (min-width: 720px) { .nav-count { display: inline; } }
 
+.mod-nav {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.mod-nav a {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-2);
+  line-height: 1.2;
+}
+.mod-nav a:hover { color: var(--brand); }
+.mod-nav a[aria-current="page"] {
+  background: var(--brand);
+  color: #f7f4ee;
+}
+.mod-nav a[aria-current="page"]:hover { color: #f7f4ee; }
+
+.use-list { display: flex; flex-direction: column; gap: 8px; }
+.use-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  box-shadow: var(--shadow);
+}
+.use-name { font-weight: 650; letter-spacing: 0.01em; }
+.use-meta { color: var(--ink-3); font-size: 12.5px; margin-top: 3px; }
+.use-rels { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.use-rel {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  white-space: nowrap;
+}
+.use-empty {
+  background: var(--surface);
+  border: 1px dashed var(--line-2);
+  border-radius: var(--radius-sm);
+  padding: 16px 18px;
+  color: var(--ink-2);
+}
+.use-empty strong { display: block; color: var(--ink); font-weight: 650; margin-bottom: 6px; }
+.use-empty p { margin: 0 0 8px; }
+.use-empty p:last-child { margin-bottom: 0; }
+@media (max-width: 980px) {
+  .nav { height: auto; }
+  .nav-inner { flex-wrap: wrap; height: auto; padding-top: 12px; padding-bottom: 12px; }
+  .search-wrap { flex: 1 1 240px; }
+}
+@media (max-width: 640px) {
+  .use-card { flex-direction: column; }
+  .use-rels { justify-content: flex-start; }
+}
+
 .home-lead {
   display: flex;
   flex-wrap: wrap;
@@ -1540,6 +1607,10 @@ label.span2 { grid-column: 1 / -1; }
           <span class="brand-mark">文</span>
           文博塑料 · 牌号资料库
         </a>
+        <nav class="mod-nav" aria-label="功能">
+          <a href="#/" aria-current="page">牌号资料</a>
+          <a href="map.html">客户地图</a>
+        </nav>
         <span class="nav-count" id="nav-count"></span>
         <div class="search-wrap">
           <input id="search" type="search" placeholder="搜索牌号、厂家、类型、用途或竞品名" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="搜索牌号、厂家、类型、用途或竞品名">
@@ -2007,7 +2078,7 @@ label.span2 { grid-column: 1 / -1; }
     }
 
     document.getElementById("main").innerHTML =
-      '<div class="home-lead"><div><h1>牌号资料库</h1><p>共 ' + GRADES.length + " 个牌号。选中即可查看物性、对标并导出客户 PDF。</p></div></div>" +
+      '<div class="home-lead"><div><h1>牌号资料库</h1><p>共 ' + GRADES.length + " 个牌号。选中即可查看物性、对标并导出客户 PDF。客户、仓库和发货在 <a href=\"map.html\">客户地图</a>。</p></div></div>" +
       '<section class="featured"><h2>常用牌号</h2><div class="featured-grid">' + featured + "</div></section>" +
       '<div class="toolbar"><div class="toolbar-title">筛选全部牌号</div>' +
       '<div class="toolbar-row" id="q-filters">' + qChips + "</div>" +
@@ -2101,6 +2172,107 @@ label.span2 { grid-column: 1 / -1; }
     });
     html += "</tbody></table></div>";
     return html;
+  }
+
+  var MAP_STATE_KEY = "wenbo-map-v1";
+  var MAP_USE_KEY = "wenbo-grade-use-v1";
+
+  function readJsonStorage(key) {
+    try { return JSON.parse(localStorage.getItem(key) || "null"); }
+    catch (e) { return null; }
+  }
+  function relationRank(rel) {
+    var order = ["洽谈中", "试样中", "进行中", "在用", "已发货", "沟通", "介绍发货", "介绍供货", "可供", "已完成", "暂停"];
+    var i = order.indexOf(rel);
+    if (i >= 0) return i;
+    if (rel && rel.indexOf("发货") === 0) return 4;
+    return 20;
+  }
+  function customersFromMapState(g) {
+    var data = readJsonStorage(MAP_STATE_KEY);
+    if (!data || !Array.isArray(data.customers)) return null;
+    var keys = {};
+    keys[g.id] = true;
+    keys[g.grade] = true;
+    if (g.maker) keys[g.grade + " · " + g.maker] = true;
+    var bucket = {};
+    function add(code, cust, rel, project) {
+      if (!code || !keys[code] || !cust || !(cust.name || cust.id)) return;
+      var id = cust.id || cust.name;
+      if (!bucket[id]) bucket[id] = { id: cust.id || "", name: cust.name || "", rels: [], projects: [] };
+      var row = bucket[id];
+      if (rel && row.rels.indexOf(rel) < 0) row.rels.push(rel);
+      if (project && row.projects.indexOf(project) < 0) row.projects.push(project);
+    }
+    (data.customers || []).forEach(function (c) {
+      (c.grades || []).forEach(function (code) { add(code, c, "在用"); });
+      (c.projects || []).forEach(function (p) {
+        (p.grades || []).forEach(function (code) { add(code, c, p.status || "项目", p.name || ""); });
+      });
+      (c.supplyGrades || []).forEach(function (sg) { add(sg && (sg.code || sg), c, "可供"); });
+    });
+    (data.shipments || []).forEach(function (s) {
+      var c = (data.customers || []).filter(function (x) { return x.id === s.customerId; })[0];
+      if (c && s.grade) add(s.grade, c, s.status === "已签收" ? "已发货" : ("发货·" + (s.status || "计划")));
+    });
+    (data.introShipments || []).forEach(function (s) {
+      if (!s.grade) return;
+      var buyer = (data.customers || []).filter(function (x) { return x.id === s.customerId; })[0];
+      var sup = (data.customers || []).filter(function (x) { return x.id === s.supplierId; })[0];
+      if (buyer) add(s.grade, buyer, "介绍发货");
+      if (sup) add(s.grade, sup, "介绍供货");
+    });
+    (data.commLogs || []).forEach(function (r) {
+      var c = (data.customers || []).filter(function (x) { return x.id === r.customerId; })[0];
+      if (!c && r.customerName) c = { id: r.customerId || "", name: r.customerName };
+      (r.grades || []).forEach(function (code) { if (c) add(code, c, "沟通"); });
+    });
+    return Object.keys(bucket).map(function (id) { return bucket[id]; });
+  }
+  function customersForGrade(g) {
+    var indexed = readJsonStorage(MAP_USE_KEY);
+    if (indexed && indexed.grades) {
+      var seen = {};
+      var rows = [];
+      [g.id, g.grade, g.maker ? (g.grade + " · " + g.maker) : ""].forEach(function (k) {
+        if (!k || !indexed.grades[k]) return;
+        indexed.grades[k].forEach(function (row) {
+          var id = row.id || row.name;
+          if (!id || seen[id]) return;
+          seen[id] = true;
+          rows.push(row);
+        });
+      });
+      return rows;
+    }
+    return customersFromMapState(g) || [];
+  }
+  function customerUseHtml(g) {
+    var rows = [];
+    try { rows = customersForGrade(g) || []; }
+    catch (e) { rows = []; }
+    rows.forEach(function (r) {
+      r.rels = (r.rels || []).slice().sort(function (a, b) { return relationRank(a) - relationRank(b); });
+    });
+    rows.sort(function (a, b) { return String(a.name || "").localeCompare(String(b.name || ""), "zh"); });
+    var mapHref = "map.html#grade=" + encodeURIComponent(g.id);
+    var head = '<section class="section web-only" id="cust-use"><h2>使用或洽谈该牌号的客户</h2>';
+    if (!rows.length) {
+      return head +
+        '<div class="use-empty"><strong>还没有客户在使用或洽谈这个牌号。</strong>' +
+        "<p>在客户地图里添加客户，并把这个牌号选进成交牌号、项目或沟通记录后，这里会列出客户和目前的状态。</p>" +
+        '<p><a href="' + mapHref + '">去客户地图添加</a></p></div></section>';
+    }
+    var cards = rows.map(function (r) {
+      var rels = (r.rels || []).map(function (rel) { return '<span class="use-rel">' + esc(rel) + "</span>"; }).join("");
+      var proj = (r.projects || []).filter(Boolean);
+      var meta = proj.length ? ("项目：" + proj.join("、")) : "";
+      return '<article class="use-card"><div><div class="use-name">' + esc(r.name || "未命名客户") + "</div>" +
+        (meta ? '<div class="use-meta">' + esc(meta) + "</div>" : "") +
+        '</div><div class="use-rels">' + rels + "</div></article>";
+    }).join("");
+    return head + '<div class="use-list">' + cards + "</div>" +
+      '<p class="src-note"><a href="' + mapHref + '">在客户地图中查看这些客户</a></p></section>';
   }
 
   function renderDetail(g) {
@@ -2225,6 +2397,7 @@ label.span2 { grid-column: 1 / -1; }
       '<section class="section"><h2>典型物性</h2>' + grid + "</section>" +
       (feat ? '<section class="section">' + feat + "</section>" : "") +
       industrySectionHtml(g) +
+      customerUseHtml(g) +
       '<section class="section" id="compare-sec">' + cmp + "</section>" +
       '<section class="block web-only">' + srcWeb + "</section>" +
       exportDock;
@@ -2478,6 +2651,10 @@ label.span2 { grid-column: 1 / -1; }
       if (!e.target.closest(".search-wrap")) pop.hidden = true;
     });
     window.addEventListener("hashchange", render);
+    window.addEventListener("storage", function (e) {
+      if (!e || (e.key !== MAP_USE_KEY && e.key !== MAP_STATE_KEY)) return;
+      if (parseRoute().page === "grade") render();
+    });
     document.getElementById("brand-link").addEventListener("click", function (e) {
       e.preventDefault();
       state.query = ""; state.maker = ""; state.type = ""; state.quality = "all"; state.page = 1;
